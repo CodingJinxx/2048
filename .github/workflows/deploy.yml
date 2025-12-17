@@ -1,0 +1,75 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    
+    - name: Setup Emscripten
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: 'latest'
+    
+    - name: Install Raylib
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libglu1-mesa-dev libxcursor-dev libxinerama-dev
+        git clone https://github.com/raysan5/raylib.git
+        cd raylib
+        mkdir build && cd build
+        emcmake cmake .. -DPLATFORM=Web -DCMAKE_BUILD_TYPE=Release
+        emmake make
+        sudo make install
+    
+    - name: Build WebAssembly
+      run: |
+        emcc main.c -o 2048.html \
+          -std=c11 -Wall -Wextra -O2 \
+          -s USE_GLFW=3 \
+          -s ASYNCIFY \
+          -s TOTAL_MEMORY=67108864 \
+          -s FORCE_FILESYSTEM=1 \
+          --preload-file resources \
+          --shell-file shell.html \
+          -DPLATFORM_WEB \
+          -I./raylib/build/raylib/include \
+          -L./raylib/build/raylib \
+          -lraylib
+    
+    - name: Create index.html
+      run: |
+        cp 2048.html index.html
+    
+    - name: Upload artifact
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: '.'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
